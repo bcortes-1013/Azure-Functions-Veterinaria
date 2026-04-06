@@ -1,5 +1,6 @@
 package com.function.veterinaria;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.microsoft.azure.functions.*;
@@ -23,8 +24,8 @@ public class Function {
             ResultSet rs = stmt.executeQuery();
 
             if (rs.next()) {
-                String resultado = String.format("{\"nombre\": \"%s\", \"especie\": \"%s\"}", 
-                                   rs.getString("nombre"), rs.getString("especie"));
+                String resultado = String.format("{\"nombre\": \"%s\", \"especie\": \"%s\", \"raza\": \"%s\", \"edad\": \"%s\", \"dueno\": \"%s\"}", 
+                                   rs.getString("nombre"), rs.getString("especie"), rs.getString("raza"), rs.getString("edad"), rs.getString("nombre_dueno"));
                 return request.createResponseBuilder(HttpStatus.OK).body(resultado).build();
             }
             return request.createResponseBuilder(HttpStatus.NOT_FOUND).body("Mascota no encontrada").build();
@@ -33,7 +34,7 @@ public class Function {
         }
     }
 
-    // 2. IMPLEMENTACIÓN GRAPHQL: Consulta flexible
+    // 2. IMPLEMENTACIÓN GRAPHQL: Consulta flexible (Lista completa)
     @FunctionName("VeterinariaGraphQL")
     public HttpResponseMessage graphQL(
             @HttpTrigger(name = "req", methods = {HttpMethod.POST}, authLevel = AuthorizationLevel.ANONYMOUS) 
@@ -43,27 +44,37 @@ public class Function {
         String body = request.getBody().orElse("");
         if (body.isEmpty()) return request.createResponseBuilder(HttpStatus.BAD_REQUEST).body("Body requerido").build();
 
-        // Extraemos el 'query' del JSON enviado desde Postman
         JsonObject jsonRequest = JsonParser.parseString(body).getAsJsonObject();
         String query = jsonRequest.get("query").getAsString().toLowerCase();
 
         try (Connection conn = DriverManager.getConnection(System.getenv("DB_URL"))) {
             Statement stmt = conn.createStatement();
-            ResultSet rs = stmt.executeQuery("SELECT * FROM mascotas LIMIT 1"); // Simplificado para el ejemplo
+            ResultSet rs = stmt.executeQuery("SELECT * FROM mascotas");
             
-            if (rs.next()) {
-                JsonObject data = new JsonObject();
+            JsonObject data = new JsonObject();
+            JsonArray listaMascotas = new JsonArray(); // 1. Creamos un arreglo para las mascotas
+
+            // 2. Cambiamos 'if' por 'while' para recorrer todas las filas
+            while (rs.next()) {
                 JsonObject mascota = new JsonObject();
                 
-                // Lógica de GraphQL: Solo devolvemos lo que el cliente pidió en el query
                 if (query.contains("nombre")) mascota.addProperty("nombre", rs.getString("nombre"));
                 if (query.contains("especie")) mascota.addProperty("especie", rs.getString("especie"));
+                if (query.contains("raza")) mascota.addProperty("raza", rs.getString("raza"));
+                if (query.contains("edad")) mascota.addProperty("edad", rs.getString("edad"));
                 if (query.contains("dueno")) mascota.addProperty("nombre_dueno", rs.getString("nombre_dueno"));
 
-                data.add("mascota", mascota);
+                listaMascotas.add(mascota); // 3. Agregamos cada mascota al arreglo
+            }
+
+            // 4. Verificamos si encontramos algo
+            if (listaMascotas.size() > 0) {
+                data.add("mascotas", listaMascotas); // Devolvemos la propiedad 'mascotas' (en plural)
                 return request.createResponseBuilder(HttpStatus.OK).body(data.toString()).build();
             }
+            
             return request.createResponseBuilder(HttpStatus.NOT_FOUND).body("Sin datos").build();
+
         } catch (Exception e) {
             return request.createResponseBuilder(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage()).build();
         }
